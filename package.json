@@ -1,0 +1,41 @@
+{
+  "name": "wgs84-utm-converter",
+  "version": "1.0.0",
+  "description": "离线 WGS84 经纬度、UTM 与经纬度格式转换工具",
+  "private": false,
+  "type": "module",
+  "main": "electron-main.cjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "desktop": "electron .",
+    "build:portable": "electron-builder --win portable",
+    "build:pages": "node --test"
+  },
+  "build": {
+    "appId": "cn.oceangeology.coordinate-converter",
+    "productName": "坐标转换工具",
+    "artifactName": "坐标转换工具-${version}-便携版.${ext}",
+    "files": [
+      "index.html",
+      "styles.css",
+      "src/**/*",
+      "vendor/**/*",
+      "electron-main.cjs",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ]
+    },
+    "portable": {
+      "artifactName": "坐标转换工具-${version}-便携版.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^42.4.0",
+    "electron-builder": "^26.15.2",
+    "xlsx": "^0.18.5"
+  }
+}
