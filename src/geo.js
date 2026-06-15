@@ -219,62 +219,149 @@ export function utmToLatLon(eastingInput, northingInput, zoneInput, hemisphereIn
 
 export function transformRows(rows, config) {
   const outputRows = rows.map((source, index) => {
-    try {
-      if (config.direction === "utm_to_ll") {
-        const zoneValue = config.zoneColumn ? source[config.zoneColumn] : config.fixedZone;
-        const hemisphereValue = config.hemisphereColumn ? source[config.hemisphereColumn] : config.fixedHemisphere;
-        const converted = utmToLatLon(source[config.xColumn], source[config.yColumn], zoneValue, hemisphereValue);
-        return {
-          ...source,
-          source_row: index + 1,
-          longitude_dd: converted.longitude,
-          latitude_dd: converted.latitude,
-          longitude_dmm: formatAngle(converted.longitude, "DMM", "lon"),
-          latitude_dmm: formatAngle(converted.latitude, "DMM", "lat"),
-          longitude_dms: formatAngle(converted.longitude, "DMS", "lon"),
-          latitude_dms: formatAngle(converted.latitude, "DMS", "lat"),
-          status: "成功",
-          message: ""
-        };
-      }
+    const output = { source_row: index + 1 };
+    const messages = [];
+    const mappings = normalizeMappings(config);
 
-      const longitude = parseAngle(source[config.xColumn], "lon");
-      const latitude = parseAngle(source[config.yColumn], "lat");
-      const naturalZone = detectUtmZone(longitude);
-      const exportZone = config.zoneMode === "fixed" ? assertZone(config.fixedZone) : naturalZone;
-      const hemisphere =
-        config.hemisphereMode === "fixed" ? normalizeHemisphere(config.fixedHemisphere) : normalizeHemisphere(null, latitude);
-      const converted = latLonToUtm(longitude, latitude, { zone: exportZone, hemisphere });
-      const crossed = naturalZone !== exportZone;
-      return {
-        ...source,
-        source_row: index + 1,
-        longitude_dd: longitude,
-        latitude_dd: latitude,
-        longitude_dms: formatAngle(longitude, "DMS", "lon"),
-        latitude_dms: formatAngle(latitude, "DMS", "lat"),
-        utm_x: converted.easting,
-        utm_y: converted.northing,
-        export_zone: exportZone,
-        hemisphere,
-        natural_zone: naturalZone,
-        zone_warning: crossed ? `跨带点：自然带为 ${naturalZone}，已按固定 ${exportZone}${hemisphere} 导出` : "",
-        status: "成功",
-        message: crossed ? "跨带提醒" : ""
-      };
-    } catch (error) {
-      return {
-        ...source,
-        source_row: index + 1,
-        status: "错误",
-        message: error.message
-      };
+    if (!mappings.length) {
+      output.status = "错误";
+      output.message = "请至少选择一组坐标列";
+      return output;
     }
+
+    const usePrefixedColumns = mappings.length > 1;
+    mappings.forEach((mapping) => {
+      try {
+        const converted =
+          config.direction === "utm_to_ll"
+            ? convertUtmToLatLonMapping(output, source, mapping, config, usePrefixedColumns)
+            : convertLatLonToUtmMapping(output, source, mapping, config, usePrefixedColumns);
+        if (!usePrefixedColumns) appendLegacyColumns(output, converted, config.direction);
+      } catch (error) {
+        clearMappingColumns(output, mapping, config);
+        messages.push(`${mappingLabel(mapping)}: ${error.message}`);
+      }
+    });
+
+    output.status = messages.length ? "错误" : "成功";
+    output.message = messages.length ? messages.join("；") : collectWarnings(output);
+    return output;
   });
 
-  const warnings = outputRows.filter((row) => row.zone_warning).length;
+  const warnings = outputRows.filter((row) => Object.keys(row).some((key) => key.endsWith("zone_warning") && row[key])).length;
   const errors = outputRows.filter((row) => row.status === "错误").length;
   return { rows: outputRows, warnings, errors };
+}
+
+function normalizeMappings(config) {
+  if (Array.isArray(config.mappings)) {
+    return config.mappings.filter((mapping) => mapping.xColumn && mapping.yColumn);
+  }
+  return config.xColumn && config.yColumn ? [{ xColumn: config.xColumn, yColumn: config.yColumn }] : [];
+}
+
+function convertUtmToLatLonMapping(output, source, mapping, config, usePrefixedColumns) {
+  const zoneValue = mapping.zoneColumn ? source[mapping.zoneColumn] : config.fixedZone;
+  const hemisphereValue = mapping.hemisphereColumn ? source[mapping.hemisphereColumn] : config.fixedHemisphere;
+  const converted = utmToLatLon(source[mapping.xColumn], source[mapping.yColumn], zoneValue, hemisphereValue);
+  converted.outputAngleFormat = config.outputAngleFormat;
+  if (!usePrefixedColumns) return converted;
+  const xPrefix = safeColumnPrefix(mapping.xColumn);
+  const yPrefix = safeColumnPrefix(mapping.yColumn);
+  appendFormattedLatLon(output, xPrefix, yPrefix, converted.longitude, converted.latitude, config.outputAngleFormat);
+  return converted;
+}
+
+function convertLatLonToUtmMapping(output, source, mapping, config, usePrefixedColumns) {
+  const longitude = parseAngle(source[mapping.xColumn], "lon");
+  const latitude = parseAngle(source[mapping.yColumn], "lat");
+  const naturalZone = detectUtmZone(longitude);
+  const exportZone = config.zoneMode === "fixed" ? assertZone(config.fixedZone) : naturalZone;
+  const hemisphere =
+    config.hemisphereMode === "fixed" ? normalizeHemisphere(config.fixedHemisphere) : normalizeHemisphere(null, latitude);
+  const converted = latLonToUtm(longitude, latitude, { zone: exportZone, hemisphere });
+  const crossed = naturalZone !== exportZone;
+  const result = {
+    longitude,
+    latitude,
+    converted,
+    exportZone,
+    hemisphere,
+    naturalZone,
+    zoneWarning: crossed ? `跨带点：自然带为 ${naturalZone}，已按固定 ${exportZone}${hemisphere} 导出` : ""
+  };
+  if (!usePrefixedColumns) return result;
+  const xPrefix = safeColumnPrefix(mapping.xColumn);
+  const yPrefix = safeColumnPrefix(mapping.yColumn);
+  output[`${xPrefix}_utm_x`] = converted.easting;
+  output[`${yPrefix}_utm_y`] = converted.northing;
+  output[`${xPrefix}_export_zone`] = exportZone;
+  output[`${yPrefix}_hemisphere`] = hemisphere;
+  output[`${xPrefix}_natural_zone`] = naturalZone;
+  output[`${xPrefix}_zone_warning`] = result.zoneWarning;
+  return result;
+}
+
+function clearMappingColumns(output, mapping, config) {
+  const xPrefix = safeColumnPrefix(mapping.xColumn);
+  const yPrefix = safeColumnPrefix(mapping.yColumn);
+  if (config.direction === "utm_to_ll") {
+    const suffix = angleFormatSuffix(config.outputAngleFormat);
+    output[`${xPrefix}_longitude_${suffix}`] = "";
+    output[`${yPrefix}_latitude_${suffix}`] = "";
+    return;
+  }
+  output[`${xPrefix}_utm_x`] = "";
+  output[`${yPrefix}_utm_y`] = "";
+  output[`${xPrefix}_export_zone`] = "";
+  output[`${yPrefix}_hemisphere`] = "";
+  output[`${xPrefix}_natural_zone`] = "";
+  output[`${xPrefix}_zone_warning`] = "";
+}
+
+function safeColumnPrefix(columnName) {
+  return String(columnName || "坐标").trim().replace(/\s+/g, "_");
+}
+
+function mappingLabel(mapping) {
+  return `${mapping.xColumn || "未选 X"} / ${mapping.yColumn || "未选 Y"}`;
+}
+
+function collectWarnings(row) {
+  return Object.entries(row)
+    .filter(([key, value]) => key.endsWith("zone_warning") && value)
+    .map(([, value]) => value)
+    .join("；");
+}
+
+function appendLegacyColumns(output, result, direction) {
+  if (direction === "utm_to_ll") {
+    appendFormattedLatLon(output, "", "", result.longitude, result.latitude, result.outputAngleFormat);
+    return;
+  }
+  output.utm_x = result.converted.easting;
+  output.utm_y = result.converted.northing;
+  output.export_zone = result.exportZone;
+  output.hemisphere = result.hemisphere;
+  output.natural_zone = result.naturalZone;
+  output.zone_warning = result.zoneWarning;
+}
+
+function appendFormattedLatLon(output, xPrefix, yPrefix, longitude, latitude, format = "DD") {
+  const suffix = angleFormatSuffix(format);
+  const xKey = xPrefix ? `${xPrefix}_longitude_${suffix}` : `longitude_${suffix}`;
+  const yKey = yPrefix ? `${yPrefix}_latitude_${suffix}` : `latitude_${suffix}`;
+  if (format === "DD") {
+    output[xKey] = longitude;
+    output[yKey] = latitude;
+    return;
+  }
+  output[xKey] = formatAngle(longitude, format, "lon");
+  output[yKey] = formatAngle(latitude, format, "lat");
+}
+
+function angleFormatSuffix(format = "DD") {
+  return String(format || "DD").toLowerCase();
 }
 
 export function transformAngleRows(rows, mappings) {

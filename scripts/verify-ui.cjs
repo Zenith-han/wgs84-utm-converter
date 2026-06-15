@@ -41,7 +41,7 @@ function createStaticServer() {
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" });
   await page.getByText("转换").click();
   const manualText = await page.locator("#manualResult").innerText();
-  if (!manualText.includes("309049.536") || !manualText.includes("3431318.844")) {
+  if (!manualText.includes("760884.115") || !manualText.includes("2523838.583")) {
     throw new Error(`manual conversion mismatch: ${manualText}`);
   }
 

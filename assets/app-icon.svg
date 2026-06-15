@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="坐标转换工具">
+  <defs>
+    <linearGradient id="bg" x1="48" y1="32" x2="216" y2="224" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0f8d99" />
+      <stop offset="1" stop-color="#066b74" />
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="44" fill="url(#bg)" />
+  <rect x="58" y="54" width="140" height="140" rx="12" fill="rgba(255,255,255,0.13)" stroke="white" stroke-opacity="0.82" stroke-width="11" />
+  <path d="M104 54v140M152 54v140M58 102h140M58 150h140" fill="none" stroke="white" stroke-opacity="0.34" stroke-width="7" />
+  <path d="M82 166c29-58 76-21 104-92" fill="none" stroke="white" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="82" cy="166" r="17" fill="#fff7d6" stroke="white" stroke-width="7" />
+  <circle cx="186" cy="74" r="17" fill="#fff7d6" stroke="white" stroke-width="7" />
+</svg>

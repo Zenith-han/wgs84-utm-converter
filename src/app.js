@@ -15,7 +15,8 @@ const state = {
   fileText: "",
   workbookMatrix: null,
   parsed: { headers: [], rows: [], matrix: [] },
-  angleMappings: [{ lonColumn: "", latColumn: "" }],
+  coordinateMappings: [{ xColumn: "", yColumn: "", zoneColumn: "", hemisphereColumn: "" }],
+  mappingMode: "",
   results: []
 };
 
@@ -35,6 +36,15 @@ const modeCopy = {
     title: "经纬度格式转换",
     subtitle: "在十进制度、度分、度分秒之间转换经纬度表达格式。"
   }
+};
+
+const exampleCoordinates = {
+  longitude: "113.541389",
+  latitude: "22.801944",
+  easting: "760884.115",
+  northing: "2523838.583",
+  zone: 49,
+  hemisphere: "N"
 };
 
 function getInitialMode() {
@@ -70,11 +80,9 @@ function bindEvents() {
     "decimalComma"
   ].forEach((id) => $(id).addEventListener("change", reparseCurrentFile));
   $$(".delimiter, .quoteChar").forEach((input) => input.addEventListener("change", reparseCurrentFile));
-  $("xColumn").addEventListener("change", maybeRecommendZone);
-  $("yColumn").addEventListener("change", maybeRecommendZone);
-  $("addAnglePair").addEventListener("click", addAngleMapping);
-  $("angleMapList").addEventListener("change", updateAngleMapping);
-  $("angleMapList").addEventListener("click", removeAngleMapping);
+  $("addCoordinatePair").addEventListener("click", addCoordinateMapping);
+  $("coordinateMapList").addEventListener("change", updateCoordinateMapping);
+  $("coordinateMapList").addEventListener("click", removeCoordinateMapping);
   $("runBatch").addEventListener("click", runBatch);
   $("resultFilter").addEventListener("change", renderResults);
   $("downloadCsv").addEventListener("click", () => downloadCsv(false));
@@ -89,7 +97,7 @@ function fillZoneOptions() {
     const option = document.createElement("option");
     option.value = String(zone);
     option.textContent = `${zone}`;
-    if (zone === 51) option.selected = true;
+    if (zone === exampleCoordinates.zone) option.selected = true;
     fixedZone.append(option);
   }
 }
@@ -101,16 +109,15 @@ function renderMode() {
   renderCoordinateForm();
 
   const isUtmToLl = state.mode === "utm_to_ll";
-  $$(".utm-only").forEach((element) => element.classList.toggle("hidden", !isUtmToLl));
-  $("batchAngleFormat").closest("label").classList.toggle("hidden", isUtmToLl);
-  document.querySelector(".column-map").classList.toggle("hidden", state.mode === "angle");
-  $("angleMapPanel").classList.toggle("hidden", state.mode !== "angle");
+  $("batchAngleFormat").closest("label").classList.remove("hidden");
+  $("batchAngleFormatLabel").textContent = isUtmToLl ? "经纬度导出格式" : "经纬度格式";
   $("projectionOptions").classList.toggle("angle-actions", state.mode === "angle");
+  $("zoneStrategyNotice").classList.toggle("hidden", state.mode !== "ll_to_utm");
   $("fixedZone").closest("label").classList.toggle("hidden", state.mode === "angle");
   $("fixedHemisphere").closest("label").classList.toggle("hidden", state.mode === "angle");
-  $("runBatch").textContent = state.mode === "angle" ? "开始格式转换" : "开始批量转换";
-  updateColumnLabels();
-  renderAngleMappings();
+  $("runBatch").textContent = "开始批量转换";
+  updateCoordinateMapCopy();
+  renderCoordinateMappings();
 }
 
 function renderCoordinateForm() {
@@ -119,26 +126,26 @@ function renderCoordinateForm() {
 
   if (state.mode === "ll_to_utm") {
     form.append(
-      field("经度", '<input id="manualLon" value="121" placeholder="121 或 121°30′00″E" />'),
-      field("纬度", '<input id="manualLat" value="31" placeholder="31 或 31°15′00″N" />'),
+      field("经度", `<input id="manualLon" class="example-value" value="${exampleCoordinates.longitude}" data-example-value="${exampleCoordinates.longitude}" placeholder="113.541389 或 113°32′29.00″E" />`),
+      field("纬度", `<input id="manualLat" class="example-value" value="${exampleCoordinates.latitude}" data-example-value="${exampleCoordinates.latitude}" placeholder="22.801944 或 22°48′07.00″N" />`),
       field("输入格式", selectHtml("manualAngleFormat", [["DD", "十进制度"], ["DMM", "度分"], ["DMS", "度分秒"]])),
-      field("带号策略", selectHtml("manualZoneMode", [["auto", "自动识别"], ["fixed", "固定投影带"]])),
-      field("固定投影带", zoneSelectHtml("manualFixedZone", 51)),
+      field("分带方式", selectHtml("manualZoneMode", [["auto", "自动识别"], ["fixed", "手动选择"]])),
+      field("投影带号", zoneSelectHtml("manualFixedZone", exampleCoordinates.zone)),
       field("半球", selectHtml("manualHemisphere", [["auto", "自动"], ["N", "北半球 N"], ["S", "南半球 S"]])),
       actionButton("manualConvert", "转换")
     );
   } else if (state.mode === "utm_to_ll") {
     form.append(
-      field("东坐标", '<input id="manualEasting" value="309049.536" />'),
-      field("北坐标", '<input id="manualNorthing" value="3431318.844" />'),
-      field("投影带号", zoneSelectHtml("manualZone", 51)),
+      field("东坐标", `<input id="manualEasting" class="example-value" value="${exampleCoordinates.easting}" data-example-value="${exampleCoordinates.easting}" />`),
+      field("北坐标", `<input id="manualNorthing" class="example-value" value="${exampleCoordinates.northing}" data-example-value="${exampleCoordinates.northing}" />`),
+      field("投影带号", zoneSelectHtml("manualZone", exampleCoordinates.zone)),
       field("半球", selectHtml("manualHemisphere", [["N", "北半球 N"], ["S", "南半球 S"]])),
       field("输出格式", selectHtml("manualOutputFormat", [["DD", "十进制度"], ["DMM", "度分"], ["DMS", "度分秒"]])),
       actionButton("manualConvert", "反算")
     );
   } else {
     form.append(
-      field("经纬度值", '<input id="angleValue" value="121°30′00″E" placeholder="121.5 或 121°30′00″E" />'),
+      field("经纬度值", '<input id="angleValue" class="example-value" value="113°32′29.00″E" data-example-value="113°32′29.00″E" placeholder="113.541389 或 113°32′29.00″E" />'),
       field("坐标类型", selectHtml("angleAxis", [["lon", "经度"], ["lat", "纬度"]])),
       field("目标格式", selectHtml("angleOutputFormat", [["DD", "十进制度"], ["DMM", "度分"], ["DMS", "度分秒"]])),
       actionButton("manualConvert", "转换格式")
@@ -146,7 +153,68 @@ function renderCoordinateForm() {
   }
 
   $("manualConvert").addEventListener("click", runManual);
+  bindExampleInputs();
+  if ($("manualZoneMode")) {
+    $("manualZoneMode").addEventListener("change", () => {
+      syncManualDetectedProjection();
+      runManual();
+    });
+    ["manualLon", "manualLat"].forEach((id) => {
+      $(id).addEventListener("input", () => {
+        syncManualDetectedProjection();
+        runManual();
+      });
+    });
+    ["manualFixedZone", "manualHemisphere"].forEach((id) => {
+      $(id).addEventListener("change", () => {
+        $("manualZoneMode").value = "fixed";
+        updateManualProjectionLabels();
+        runManual();
+      });
+    });
+    syncManualDetectedProjection();
+  }
+  if ($("manualHemisphere") && state.mode === "utm_to_ll") {
+    $("manualHemisphere").value = exampleCoordinates.hemisphere;
+  }
   runManual();
+}
+
+function bindExampleInputs() {
+  $$("#coordinateForm input[data-example-value]").forEach((input) => {
+    input.classList.toggle("example-value", input.value === input.dataset.exampleValue);
+    input.addEventListener("input", () => {
+      input.classList.toggle("example-value", input.value === input.dataset.exampleValue);
+    });
+  });
+}
+
+function syncManualDetectedProjection() {
+  const zoneMode = $("manualZoneMode");
+  if (!zoneMode) return;
+  if (zoneMode.value === "auto") {
+    try {
+      const lon = parseAngle($("manualLon").value, "lon");
+      const lat = parseAngle($("manualLat").value, "lat");
+      $("manualFixedZone").value = String(detectUtmZone(lon));
+      $("manualHemisphere").value = lat >= 0 ? "N" : "S";
+    } catch {
+      // Keep the last visible value until the coordinate input is valid again.
+    }
+  }
+  updateManualProjectionLabels();
+}
+
+function updateManualProjectionLabels() {
+  const zoneMode = $("manualZoneMode");
+  if (!zoneMode) return;
+  const isAuto = zoneMode.value === "auto";
+  const zoneLabel = $("manualFixedZone")?.closest("label");
+  const hemisphereLabel = $("manualHemisphere")?.closest("label");
+  if (zoneLabel) zoneLabel.firstChild.textContent = isAuto ? "识别投影带" : "投影带号";
+  if (hemisphereLabel) hemisphereLabel.firstChild.textContent = isAuto ? "识别半球" : "半球";
+  $("manualFixedZone")?.classList.toggle("detected-select", isAuto);
+  $("manualHemisphere")?.classList.toggle("detected-select", isAuto);
 }
 
 function field(label, html) {
@@ -180,8 +248,8 @@ function runManual() {
       const lon = parseAngle($("manualLon").value, "lon");
       const lat = parseAngle($("manualLat").value, "lat");
       const zoneMode = $("manualZoneMode").value;
-      const fixedHemisphere = $("manualHemisphere").value;
       const zone = zoneMode === "fixed" ? Number($("manualFixedZone").value) : undefined;
+      const fixedHemisphere = zoneMode === "fixed" ? $("manualHemisphere").value : "auto";
       const hemisphere = fixedHemisphere === "auto" ? undefined : fixedHemisphere;
       const utm = latLonToUtm(lon, lat, { zone, hemisphere });
       const warning =
@@ -207,7 +275,7 @@ function runManual() {
       const axis = $("angleAxis").value;
       const value = parseAngle($("angleValue").value, axis);
       const format = $("angleOutputFormat").value;
-      result.innerHTML = `十进制度: <strong>${value.toFixed(8)}°</strong><br>目标格式: <strong>${formatAngle(value, format, axis)}</strong>`;
+      result.innerHTML = `转换结果：<strong>${formatAngle(value, format, axis)}</strong>`;
     }
   } catch (error) {
     result.innerHTML = `<span class="tag error">错误</span> ${error.message}`;
@@ -315,131 +383,162 @@ function renderPreview() {
 
 function renderColumnOptions() {
   const headers = state.parsed.headers;
-  updateColumnLabels();
-  fillColumnSelect("xColumn", headers);
-  fillColumnSelect("yColumn", headers);
-  fillColumnSelect("zoneColumn", ["", ...headers], "使用固定值");
-  fillColumnSelect("hemisphereColumn", ["", ...headers], "使用固定值");
-
-  if (state.mode === "angle") {
-    syncAngleMappingsWithHeaders(headers);
-    renderAngleMappings();
-    return;
-  }
-
-  const xGuess = guessColumn(headers, state.mode === "utm_to_ll" ? ["east", "easting", "x"] : ["lon", "lng", "longitude", "经度", "x"]);
-  const yGuess = guessColumn(headers, state.mode === "utm_to_ll" ? ["north", "northing", "y"] : ["lat", "latitude", "纬度", "y"]);
-  if (xGuess) $("xColumn").value = xGuess;
-  if (yGuess) $("yColumn").value = yGuess;
+  syncCoordinateMappingsWithHeaders(headers);
+  renderCoordinateMappings();
 }
 
-function syncAngleMappingsWithHeaders(headers) {
+function syncCoordinateMappingsWithHeaders(headers) {
   if (!headers.length) {
-    state.angleMappings = [{ lonColumn: "", latColumn: "" }];
+    state.coordinateMappings = [emptyCoordinateMapping()];
+    state.mappingMode = state.mode;
     return;
   }
-  const hasSelection = state.angleMappings.some((mapping) => mapping.lonColumn || mapping.latColumn);
-  if (hasSelection) {
-    state.angleMappings = state.angleMappings.map((mapping) => ({
-      lonColumn: headers.includes(mapping.lonColumn) ? mapping.lonColumn : "",
-      latColumn: headers.includes(mapping.latColumn) ? mapping.latColumn : ""
+  const sameMode = state.mappingMode === state.mode;
+  const hasSelection = state.coordinateMappings.some((mapping) =>
+    mapping.xColumn || mapping.yColumn || mapping.zoneColumn || mapping.hemisphereColumn
+  );
+  if (sameMode && hasSelection) {
+    state.coordinateMappings = state.coordinateMappings.map((mapping) => ({
+      xColumn: headers.includes(mapping.xColumn) ? mapping.xColumn : "",
+      yColumn: headers.includes(mapping.yColumn) ? mapping.yColumn : "",
+      zoneColumn: headers.includes(mapping.zoneColumn) ? mapping.zoneColumn : "",
+      hemisphereColumn: headers.includes(mapping.hemisphereColumn) ? mapping.hemisphereColumn : ""
     }));
-    if (!state.angleMappings.length) state.angleMappings = [{ lonColumn: "", latColumn: "" }];
+    if (!state.coordinateMappings.length) state.coordinateMappings = [emptyCoordinateMapping()];
+    state.mappingMode = state.mode;
     return;
+  }
+
+  state.coordinateMappings = guessCoordinateMappings(headers);
+  state.mappingMode = state.mode;
+}
+
+function guessCoordinateMappings(headers) {
+  if (state.mode === "utm_to_ll") {
+    const xColumns = headers.filter((header) => /(^x\d*$)|east|easting|东坐标/i.test(header));
+    const yColumns = headers.filter((header) => /(^y\d*$)|north|northing|北坐标/i.test(header));
+    return pairColumnsByKey(xColumns, yColumns, "x", "y").map(({ xColumn, yColumn }) => ({
+      xColumn,
+      yColumn,
+      zoneColumn: "",
+      hemisphereColumn: ""
+    }));
   }
 
   const lonColumns = headers.filter((header) => /经度|longitude|lng|lon/i.test(header));
   const latColumns = headers.filter((header) => /纬度|latitude|lat/i.test(header));
-  const guessed = [];
-  lonColumns.forEach((lonColumn) => {
-    const lonKey = normalizeCoordColumnName(lonColumn);
-    const latColumn =
-      latColumns.find((candidate) => normalizeCoordColumnName(candidate) === lonKey) ||
-      latColumns.find((candidate) => candidate !== lonColumn);
-    if (latColumn && !guessed.some((mapping) => mapping.latColumn === latColumn)) {
-      guessed.push({ lonColumn, latColumn });
-    }
-  });
-  state.angleMappings = guessed.length ? guessed : [{ lonColumn: lonColumns[0] || "", latColumn: latColumns[0] || "" }];
+  const guessed = pairColumnsByKey(lonColumns, latColumns, "lon", "lat");
+  return guessed.length ? guessed : [emptyCoordinateMapping(headers)];
 }
 
-function normalizeCoordColumnName(name) {
+function pairColumnsByKey(xColumns, yColumns, xToken, yToken) {
+  const usedY = new Set();
+  const pairs = [];
+  xColumns.forEach((xColumn) => {
+    const xKey = normalizeCoordColumnName(xColumn, xToken, yToken);
+    const yColumn =
+      yColumns.find((candidate) => normalizeCoordColumnName(candidate, xToken, yToken) === xKey && !usedY.has(candidate)) ||
+      yColumns.find((candidate) => !usedY.has(candidate));
+    if (yColumn) {
+      usedY.add(yColumn);
+      pairs.push({ xColumn, yColumn, zoneColumn: "", hemisphereColumn: "" });
+    }
+  });
+  return pairs;
+}
+
+function emptyCoordinateMapping(headers = []) {
+  return { xColumn: headers[0] || "", yColumn: headers[1] || "", zoneColumn: "", hemisphereColumn: "" };
+}
+
+function normalizeCoordColumnName(name, xToken = "lon", yToken = "lat") {
+  const extra = xToken === "x" ? /east|easting|north|northing|东坐标|北坐标|[xy]/gi : /longitude|lng|lon|latitude|lat|经度|纬度/gi;
   return String(name)
     .toLowerCase()
-    .replace(/longitude|lng|lon|latitude|lat|经度|纬度/g, "")
+    .replace(extra, "")
     .replace(/[_\-\s（）()]/g, "");
 }
 
-function renderAngleMappings() {
-  const list = $("angleMapList");
+function renderCoordinateMappings() {
+  const list = $("coordinateMapList");
   if (!list) return;
   const headers = state.parsed.headers;
-  list.innerHTML = state.angleMappings
+  list.innerHTML = state.coordinateMappings
     .map(
       (mapping, index) => `
-        <div class="angle-map-row" data-index="${index}">
-          <div class="angle-map-index">${index + 1}</div>
+        <div class="coordinate-map-row ${state.mode === "utm_to_ll" ? "utm-pair" : ""}" data-index="${index}">
+          <div class="coordinate-map-index">${index + 1}</div>
           <label>
-            经度列
-            ${columnSelectHtml("lonColumn", headers, mapping.lonColumn)}
+            ${state.mode === "utm_to_ll" ? "东坐标列" : "经度列"}
+            ${columnSelectHtml("xColumn", headers, mapping.xColumn)}
           </label>
           <label>
-            纬度列
-            ${columnSelectHtml("latColumn", headers, mapping.latColumn)}
+            ${state.mode === "utm_to_ll" ? "北坐标列" : "纬度列"}
+            ${columnSelectHtml("yColumn", headers, mapping.yColumn)}
           </label>
-          <button class="ghost-button remove-angle-pair" type="button" ${state.angleMappings.length === 1 ? "disabled" : ""}>删除</button>
+          ${state.mode === "utm_to_ll" ? `
+            <label>
+              带号来源列
+              ${columnSelectHtml("zoneColumn", headers, mapping.zoneColumn, "使用固定值")}
+            </label>
+            <label>
+              半球来源列
+              ${columnSelectHtml("hemisphereColumn", headers, mapping.hemisphereColumn, "使用固定值")}
+            </label>
+          ` : ""}
+          <button class="ghost-button remove-coordinate-pair" type="button" ${state.coordinateMappings.length === 1 ? "disabled" : ""}>删除</button>
         </div>
       `
     )
     .join("");
 }
 
-function columnSelectHtml(role, headers, selected) {
+function columnSelectHtml(role, headers, selected, blankLabel = "不选择") {
   return `<select data-role="${role}">
-    <option value="">不选择</option>
+    <option value="">${blankLabel}</option>
     ${headers.map((header) => `<option value="${escapeHtml(header)}" ${header === selected ? "selected" : ""}>${escapeHtml(header)}</option>`).join("")}
   </select>`;
 }
 
-function addAngleMapping() {
-  state.angleMappings.push({ lonColumn: "", latColumn: "" });
-  renderAngleMappings();
+function addCoordinateMapping() {
+  state.coordinateMappings.push(emptyCoordinateMapping());
+  renderCoordinateMappings();
 }
 
-function updateAngleMapping(event) {
+function updateCoordinateMapping(event) {
   const select = event.target.closest("select[data-role]");
   if (!select) return;
-  const row = select.closest(".angle-map-row");
+  const row = select.closest(".coordinate-map-row");
   const index = Number(row.dataset.index);
-  state.angleMappings[index][select.dataset.role] = select.value;
+  state.coordinateMappings[index][select.dataset.role] = select.value;
+  maybeRecommendZone();
 }
 
-function removeAngleMapping(event) {
-  const button = event.target.closest(".remove-angle-pair");
+function removeCoordinateMapping(event) {
+  const button = event.target.closest(".remove-coordinate-pair");
   if (!button || button.disabled) return;
-  const row = button.closest(".angle-map-row");
+  const row = button.closest(".coordinate-map-row");
   const index = Number(row.dataset.index);
-  state.angleMappings.splice(index, 1);
-  if (!state.angleMappings.length) state.angleMappings = [{ lonColumn: "", latColumn: "" }];
-  renderAngleMappings();
+  state.coordinateMappings.splice(index, 1);
+  if (!state.coordinateMappings.length) state.coordinateMappings = [emptyCoordinateMapping()];
+  renderCoordinateMappings();
 }
 
-function updateColumnLabels() {
-  const xLabel = $("xColumnLabel");
-  const yLabel = $("yColumnLabel");
-  if (!xLabel || !yLabel) return;
+function updateCoordinateMapCopy() {
+  const title = $("coordinateMapTitle");
+  const hint = $("coordinateMapHint");
   if (state.mode === "utm_to_ll") {
-    xLabel.textContent = "东坐标列";
-    yLabel.textContent = "北坐标列";
+    title.textContent = "UTM 坐标列组";
+    hint.textContent = "可一次反算多组东坐标/北坐标，例如线段起点和终点。";
     return;
   }
   if (state.mode === "angle") {
-    xLabel.textContent = "角度值列";
-    yLabel.textContent = "辅助列（可不选）";
+    title.textContent = "经纬度列组";
+    hint.textContent = "可一次转换多组经度/纬度的角度格式。";
     return;
   }
-  xLabel.textContent = "经度列";
-  yLabel.textContent = "纬度列";
+  title.textContent = "经纬度列组";
+  hint.textContent = "可一次转换多组经度/纬度，例如线段起点和终点。";
 }
 
 function formatLabel(format) {
@@ -464,15 +563,17 @@ function guessColumn(headers, candidates) {
 
 function maybeRecommendZone() {
   if (state.mode !== "ll_to_utm" || !state.parsed.rows.length) return;
-  const xColumn = $("xColumn").value;
+  const xColumns = state.coordinateMappings.map((mapping) => mapping.xColumn).filter(Boolean);
   const counts = new Map();
   state.parsed.rows.forEach((row) => {
-    try {
-      const zone = detectUtmZone(parseAngle(row[xColumn], "lon"));
-      counts.set(zone, (counts.get(zone) ?? 0) + 1);
-    } catch {
-      // Ignore bad preview rows while recommending.
-    }
+    xColumns.forEach((xColumn) => {
+      try {
+        const zone = detectUtmZone(parseAngle(row[xColumn], "lon"));
+        counts.set(zone, (counts.get(zone) ?? 0) + 1);
+      } catch {
+        // Ignore bad preview rows while recommending.
+      }
+    });
   });
   const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
   if (best) $("fixedZone").value = String(best);
@@ -485,41 +586,24 @@ function runBatch() {
   }
 
   if (state.mode === "angle") {
-    state.results = transformAngleRows(state.parsed.rows, state.angleMappings).rows;
+    state.results = transformAngleRows(state.parsed.rows, state.coordinateMappings.map((mapping) => ({
+      lonColumn: mapping.xColumn,
+      latColumn: mapping.yColumn
+    }))).rows;
   } else {
     state.results = transformRows(state.parsed.rows, {
       direction: state.mode,
-      xColumn: $("xColumn").value,
-      yColumn: $("yColumn").value,
+      mappings: state.coordinateMappings,
       angleFormat: $("batchAngleFormat").value,
       zoneMode: "fixed",
       fixedZone: Number($("fixedZone").value),
       hemisphereMode: $("fixedHemisphere").value === "auto" ? "auto" : "fixed",
       fixedHemisphere: $("fixedHemisphere").value === "auto" ? undefined : $("fixedHemisphere").value,
-      zoneColumn: $("zoneColumn").value,
-      hemisphereColumn: $("hemisphereColumn").value,
-      outputAngleFormat: "DD"
+      outputAngleFormat: $("batchAngleFormat").value
     }).rows;
   }
 
   renderResults();
-}
-
-function convertAngleRow(row, index, axis) {
-  try {
-    const value = parseAngle(row[$("xColumn").value], axis);
-    return {
-      ...row,
-      source_row: index + 1,
-      angle_dd: value,
-      angle_dmm: formatAngle(value, "DMM", axis),
-      angle_dms: formatAngle(value, "DMS", axis),
-      status: "成功",
-      message: ""
-    };
-  } catch (error) {
-    return { ...row, source_row: index + 1, status: "错误", message: error.message };
-  }
 }
 
 function renderResults() {

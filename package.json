@@ -19,12 +19,14 @@
     "files": [
       "index.html",
       "styles.css",
+      "assets/**/*",
       "src/**/*",
       "vendor/**/*",
       "electron-main.cjs",
       "package.json"
     ],
     "win": {
+      "icon": "assets/app-icon.ico",
       "target": [
         "portable"
       ]

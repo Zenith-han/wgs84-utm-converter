@@ -64,6 +64,90 @@ test("uses a fixed export zone and flags cross-zone rows", () => {
   assert.equal(result.rows[1].zone_warning, "");
 });
 
+test("converts multiple longitude latitude pairs to UTM in one batch", () => {
+  const rows = [
+    {
+      name: "line-1",
+      startLon: "121",
+      startLat: "31",
+      endLon: "122",
+      endLat: "32"
+    }
+  ];
+
+  const result = transformRows(rows, {
+    direction: "ll_to_utm",
+    mappings: [
+      { xColumn: "startLon", yColumn: "startLat" },
+      { xColumn: "endLon", yColumn: "endLat" }
+    ],
+    angleFormat: "DD",
+    zoneMode: "fixed",
+    fixedZone: 51,
+    hemisphereMode: "auto",
+    outputAngleFormat: "DD"
+  });
+
+  assert.equal(result.rows[0].startLon_utm_x, 309049.536);
+  assert.equal(result.rows[0].startLat_utm_y, 3431318.844);
+  assert.equal(result.rows[0].endLon_utm_x, 405542.537);
+  assert.equal(result.rows[0].endLat_utm_y, 3540872.531);
+  assert.equal(result.rows[0].name, undefined);
+  assert.equal(result.rows[0].startLon_longitude_dd, undefined);
+  assert.equal(result.rows[0].status, "成功");
+});
+
+test("converts multiple UTM pairs to longitude latitude in one batch", () => {
+  const first = latLonToUtm(121, 31, { zone: 51 });
+  const second = latLonToUtm(122, 32, { zone: 51 });
+  const rows = [
+    {
+      name: "line-1",
+      X1: String(first.easting),
+      Y1: String(first.northing),
+      X2: String(second.easting),
+      Y2: String(second.northing)
+    }
+  ];
+
+  const result = transformRows(rows, {
+    direction: "utm_to_ll",
+    mappings: [
+      { xColumn: "X1", yColumn: "Y1" },
+      { xColumn: "X2", yColumn: "Y2" }
+    ],
+    fixedZone: 51,
+    fixedHemisphere: "N",
+    outputAngleFormat: "DD"
+  });
+
+  assert.ok(Math.abs(result.rows[0].X1_longitude_dd - 121) < 1e-6);
+  assert.ok(Math.abs(result.rows[0].Y1_latitude_dd - 31) < 1e-6);
+  assert.ok(Math.abs(result.rows[0].X2_longitude_dd - 122) < 1e-6);
+  assert.ok(Math.abs(result.rows[0].Y2_latitude_dd - 32) < 1e-6);
+  assert.equal(result.rows[0].name, undefined);
+  assert.equal(result.rows[0].X1_longitude_dms, undefined);
+  assert.equal(result.rows[0].status, "成功");
+});
+
+test("uses selected output format for UTM batch latitude longitude export", () => {
+  const first = latLonToUtm(121, 31, { zone: 51 });
+  const rows = [{ X1: String(first.easting), Y1: String(first.northing) }];
+
+  const result = transformRows(rows, {
+    direction: "utm_to_ll",
+    mappings: [{ xColumn: "X1", yColumn: "Y1" }],
+    fixedZone: 51,
+    fixedHemisphere: "N",
+    outputAngleFormat: "DMS"
+  });
+
+  assert.equal(result.rows[0].longitude_dms, "121°00′00.00″E");
+  assert.equal(result.rows[0].latitude_dms, "31°00′00.00″N");
+  assert.equal(result.rows[0].longitude_dd, undefined);
+  assert.equal(result.rows[0].latitude_dd, undefined);
+});
+
 test("converts multiple longitude latitude column pairs in one angle batch", () => {
   const rows = [
     {
